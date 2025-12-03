@@ -1,0 +1,177 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String?
+  avatarUrl     String?   @map("avatar_url")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  mentorProfile    MentorProfile?
+  reviewRequests   ReviewRequest[]
+  sentMessages     Message[] @relation("SentMessages")
+  receivedMessages Message[] @relation("ReceivedMessages")
+  reviews          Review[]
+  mentorReviews    MentorReview[] @relation("MentorReviewsReceived")
+  givenMentorReviews MentorReview[] @relation("MentorReviewsGiven")
+  payments         Payment[]
+
+  @@map("users")
+}
+
+model MentorProfile {
+  id              String   @id @default(uuid())
+  userId          String   @unique @map("user_id")
+  bio             String?
+  hourlyRate      Int      @map("hourly_rate") // 時給（円）
+  techStacks      String[] @map("tech_stacks") // 技術スタック（配列）
+  yearsExperience Int      @map("years_experience")
+  githubUrl       String?  @map("github_url")
+  portfolioUrl    String?  @map("portfolio_url")
+  specialties     String[] // 専門分野
+  isActive        Boolean  @default(true) @map("is_active")
+  rating          Float    @default(0) // 平均評価
+  reviewCount     Int      @default(0) @map("review_count")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewRequests  ReviewRequest[]
+  reviews         Review[]
+  mentorReviews   MentorReview[] @relation("ReceivedMentorReviews")
+
+  @@map("mentor_profiles")
+}
+
+enum ReviewRequestStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model ReviewRequest {
+  id              String              @id @default(uuid())
+  userId          String              @map("user_id")
+  mentorId        String              @map("mentor_id")
+  title           String
+  description     String
+  repositoryUrl   String              @map("repository_url")
+  techStacks      String[]            @map("tech_stacks")
+  checklistItems  Json                @map("checklist_items") // チェックリスト項目
+  checklistPassed Boolean             @default(false) @map("checklist_passed")
+  status          ReviewRequestStatus @default(PENDING)
+  price           Int // 価格（円）
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mentor          MentorProfile  @relation(fields: [mentorId], references: [id])
+  review          Review?
+  payment         Payment?
+
+  @@map("review_requests")
+}
+
+model Review {
+  id                String        @id @default(uuid())
+  reviewRequestId   String        @unique @map("review_request_id")
+  mentorId          String        @map("mentor_id")
+  reviewerId        String        @map("reviewer_id")
+
+  // 構造化レビュー項目
+  codeQualityScore       Int    @map("code_quality_score") // 1-5
+  codeQualityComment     String @map("code_quality_comment")
+  architectureScore      Int    @map("architecture_score") // 1-5
+  architectureComment    String @map("architecture_comment")
+  securityScore          Int    @map("security_score") // 1-5
+  securityComment        String @map("security_comment")
+  performanceScore       Int    @map("performance_score") // 1-5
+  performanceComment     String @map("performance_comment")
+  testingScore           Int    @map("testing_score") // 1-5
+  testingComment         String @map("testing_comment")
+
+  overallComment    String   @map("overall_comment")
+  overallScore      Float    @map("overall_score") // 平均スコア
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  reviewRequest     ReviewRequest @relation(fields: [reviewRequestId], references: [id], onDelete: Cascade)
+  mentor            MentorProfile @relation(fields: [mentorId], references: [id])
+  reviewer          User          @relation(fields: [reviewerId], references: [id])
+
+  @@map("reviews")
+}
+
+model MentorReview {
+  id              String   @id @default(uuid())
+  mentorId        String   @map("mentor_id")
+  reviewerId      String   @map("reviewer_id")
+  rating          Int // 1-5
+  comment         String
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  mentor          MentorProfile @relation("ReceivedMentorReviews", fields: [mentorId], references: [id], onDelete: Cascade)
+  reviewer        User          @relation("MentorReviewsGiven", fields: [reviewerId], references: [id])
+  mentorUser      User          @relation("MentorReviewsReceived", fields: [mentorId], references: [userId])
+
+  @@map("mentor_reviews")
+}
+
+model Message {
+  id          String   @id @default(uuid())
+  senderId    String   @map("sender_id")
+  receiverId  String   @map("receiver_id")
+  content     String
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  sender      User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver    User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  reviewRequestId   String        @unique @map("review_request_id")
+  userId            String        @map("user_id")
+  amount            Int // 支払い金額（円）
+  platformFee       Int           @map("platform_fee") // プラットフォーム手数料（20%）
+  mentorAmount      Int           @map("mentor_amount") // メンターへの支払い額
+  stripePaymentId   String?       @map("stripe_payment_id")
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  reviewRequest     ReviewRequest @relation(fields: [reviewRequestId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [userId], references: [id])
+
+  @@map("payments")
+}
